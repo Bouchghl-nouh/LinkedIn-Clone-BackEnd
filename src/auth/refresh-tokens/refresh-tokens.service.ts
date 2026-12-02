@@ -5,6 +5,7 @@ import ms, { StringValue } from "ms";
 import { TokenService } from "../../common/token/token.service.js";
 import { DataSource, Repository, EntityManager } from "typeorm";
 import { RefreshToken } from "./entities/refresh-token.entity.js";
+import { User } from "../../users/entities/user.entity.js";
 
 @Injectable()
 export class RefreshTokensService {
@@ -25,20 +26,31 @@ export class RefreshTokensService {
     return this.tokenService.generateWithExpiration(ms(expiresIn));
   }
 
-  async create(userId: number): Promise<string> {
+  async create(userId: number, manager?: EntityManager): Promise<string> {
+    const repository = manager ? manager.getRepository(RefreshToken) : this.refreshTokenRepository;
     const { rawToken, tokenHash, expiresAt } = this.generateRefreshToken();
-    const refreshToken = this.refreshTokenRepository.create({
+    const refreshToken = repository.create({
       tokenHash,
       userId,
       expiresAt,
     });
-    await this.refreshTokenRepository.save(refreshToken);
+    await repository.save(refreshToken);
     return rawToken;
   }
 
-  refresh(refreshToken: string): Promise<{ refreshToken: string; userId: number }> {
+  async refresh(refreshToken: string): Promise<{ refreshToken: string; userId: number }> {
     const hashedRefreshToken = this.tokenService.hash(refreshToken);
+    const tokenCandidate = await this.refreshTokenRepository.findOne({
+      where: { tokenHash: hashedRefreshToken },
+    });
+    if (!tokenCandidate) {
+      throw new UnauthorizedException("Invalid refresh token");
+    }
     return this.dataSource.transaction(async (manager) => {
+      await manager.findOneOrFail(User, {
+        where: { id: tokenCandidate.userId },
+        lock: { mode: "pessimistic_write" },
+      });
       const existingToken = await manager.findOne(RefreshToken, {
         where: { tokenHash: hashedRefreshToken },
         lock: { mode: "pessimistic_write" },
@@ -47,13 +59,7 @@ export class RefreshTokensService {
         throw new UnauthorizedException("Invalid refresh token");
       }
       await manager.delete(RefreshToken, { id: existingToken.id });
-      const { rawToken, tokenHash: newTokenHash, expiresAt } = this.generateRefreshToken();
-      const tokenEntity = manager.create(RefreshToken, {
-        tokenHash: newTokenHash,
-        userId: existingToken.userId,
-        expiresAt,
-      });
-      await manager.save(tokenEntity);
+      const rawToken = await this.create(existingToken.userId, manager);
       return { refreshToken: rawToken, userId: existingToken.userId };
     });
   }

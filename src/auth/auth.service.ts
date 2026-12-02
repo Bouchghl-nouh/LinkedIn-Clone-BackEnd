@@ -132,6 +132,10 @@ export class AuthService {
       if (passwordToken === null) {
         throw new UnauthorizedException("Invalid or expired password reset token");
       }
+      await manager.findOneOrFail(User, {
+        where: { id: passwordToken.userId },
+        lock: { mode: "pessimistic_write" },
+      });
       await this.usersService.update(passwordToken.userId, { password: passwordHash }, manager);
       await this.passwordTokensService.delete(passwordToken.id, manager);
       await this.refreshTokensService.deleteAllForUser(passwordToken.userId, manager);

@@ -3,7 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import { JwtService } from "@nestjs/jwt";
 import { Test, TestingModule } from "@nestjs/testing";
 import bcrypt from "bcrypt";
-import { DataSource } from "typeorm";
+import { DataSource, EntityManager } from "typeorm";
 import { AppModule } from "../app.module.js";
 import { User } from "../users/entities/user.entity.js";
 import { UsersService } from "../users/users.service.js";
@@ -57,7 +57,9 @@ describe("auth service (integration)", () => {
     vi.clearAllMocks();
     await resetDatabase();
   });
-
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
   afterAll(async () => {
     await resetDatabase();
     await module.close();
@@ -330,6 +332,97 @@ describe("auth service (integration)", () => {
     await expect(
       dataSource.getRepository(RefreshToken).count({ where: { userId: user.id } }),
     ).resolves.toBe(0);
+  });
+
+  const runRefreshResetRace = async (first: "refresh" | "reset") => {
+    const user = await usersService.create({
+      email: uniqueEmail("reset-refresh-race"),
+      password: await bcrypt.hash("Password123!", 10),
+      firstName: "Auth",
+      lastName: "User",
+    });
+    const unrelatedUser = await usersService.create({
+      email: uniqueEmail("unrelated-refresh-race"),
+      password: await bcrypt.hash("Password123!", 10),
+      firstName: "Other",
+      lastName: "User",
+    });
+    const resetToken = await passwordTokensService.create(user.id);
+    const oldRefreshToken = await refreshTokensService.create(user.id);
+    await refreshTokensService.create(user.id);
+    await refreshTokensService.create(unrelatedUser.id);
+    await refreshTokensService.create(unrelatedUser.id);
+
+    const { promise: firstHasUserLock, resolve: signalFirstHasUserLock } =
+      Promise.withResolvers<void>();
+    const { promise: secondAttemptsUserLock, resolve: signalSecondAttemptsUserLock } =
+      Promise.withResolvers<void>();
+    const { promise: firstContinue, resolve: signalFirstContinue } = Promise.withResolvers<void>();
+    // oxlint-disable-next-line typescript/unbound-method
+    const originalFindOneOrFail = EntityManager.prototype.findOneOrFail;
+    const findOneOrFailSpy = vi.spyOn(EntityManager.prototype, "findOneOrFail");
+    let userLockCalls = 0;
+    findOneOrFailSpy.mockImplementation(async function (this: EntityManager, entity, options) {
+      if (entity === User && options.lock?.mode === "pessimistic_write") {
+        userLockCalls += 1;
+        if (userLockCalls === 2) {
+          signalSecondAttemptsUserLock();
+        }
+      }
+      const result = await originalFindOneOrFail.call(this, entity, options);
+      if (entity === User && options.lock?.mode === "pessimistic_write" && userLockCalls === 1) {
+        signalFirstHasUserLock();
+        await firstContinue;
+      }
+      return result;
+    });
+
+    let refreshPromise: ReturnType<typeof refreshTokensService.refresh>;
+    let resetPromise: ReturnType<typeof authService.resetPassword>;
+    if (first === "refresh") {
+      refreshPromise = refreshTokensService.refresh(oldRefreshToken);
+      await firstHasUserLock;
+      resetPromise = authService.resetPassword(resetToken, "NewPassword123!");
+    } else {
+      resetPromise = authService.resetPassword(resetToken, "NewPassword123!");
+      await firstHasUserLock;
+      refreshPromise = refreshTokensService.refresh(oldRefreshToken);
+    }
+    await secondAttemptsUserLock;
+    signalFirstContinue();
+    const [refreshResult, resetResult] = await Promise.allSettled([refreshPromise, resetPromise]);
+
+    return { user, unrelatedUser, refreshResult, resetResult };
+  };
+
+  it("removes all of the resetting user's refresh tokens when refresh locks the user first", async () => {
+    const { user, unrelatedUser, refreshResult, resetResult } =
+      await runRefreshResetRace("refresh");
+
+    expect(refreshResult.status).toBe("fulfilled");
+    expect(resetResult.status).toBe("fulfilled");
+    await expect(
+      dataSource.getRepository(RefreshToken).count({ where: { userId: user.id } }),
+    ).resolves.toBe(0);
+    await expect(
+      dataSource.getRepository(RefreshToken).count({ where: { userId: unrelatedUser.id } }),
+    ).resolves.toBe(2);
+  });
+
+  it("removes all of the resetting user's refresh tokens when password reset locks the user first", async () => {
+    const { user, unrelatedUser, refreshResult, resetResult } = await runRefreshResetRace("reset");
+
+    expect(refreshResult).toEqual({
+      status: "rejected",
+      reason: expect.any(UnauthorizedException),
+    });
+    expect(resetResult.status).toBe("fulfilled");
+    await expect(
+      dataSource.getRepository(RefreshToken).count({ where: { userId: user.id } }),
+    ).resolves.toBe(0);
+    await expect(
+      dataSource.getRepository(RefreshToken).count({ where: { userId: unrelatedUser.id } }),
+    ).resolves.toBe(2);
   });
 
   it("refreshes access and refresh tokens", async () => {
