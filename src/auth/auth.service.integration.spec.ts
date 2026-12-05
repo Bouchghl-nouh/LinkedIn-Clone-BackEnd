@@ -16,6 +16,7 @@ import {
   PASSWORD_RESET_QUEUE,
   PasswordResetJobData,
 } from "./queues/password-reset.queue.js";
+import { PasswordResetProcessor } from "./queues/password-reset.processor.js";
 import { RefreshToken } from "./refresh-tokens/entities/refresh-token.entity.js";
 import { RefreshTokensService } from "./refresh-tokens/refresh-tokens.service.js";
 import { PasswordToken } from "./password-tokens/entities/password-token.entity.js";
@@ -51,6 +52,9 @@ describe("auth service (integration)", () => {
       .overrideProvider(EmailService)
       .useValue(emailService)
       .compile();
+
+    await module.init();
+    await module.get(PasswordResetProcessor).worker.close();
 
     dataSource = module.get(DataSource);
     authService = module.get(AuthService);
