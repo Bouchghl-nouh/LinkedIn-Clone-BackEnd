@@ -10,6 +10,7 @@ import { EmailService } from "./email/email.service.js";
 import { RefreshTokensService } from "./refresh-tokens/refresh-tokens.service.js";
 import { PasswordTokensService } from "./password-tokens/password-tokens.service.js";
 import { DataSource } from "typeorm";
+import { PasswordResetQueue } from "./queues/password-reset.queue.js";
 @Injectable()
 export class AuthService {
   constructor(
@@ -20,6 +21,7 @@ export class AuthService {
     private readonly refreshTokensService: RefreshTokensService,
     private readonly passwordTokensService: PasswordTokensService,
     private readonly dataSource: DataSource,
+    private readonly passwordResetQueue: PasswordResetQueue,
   ) {}
   generateEmailVerificationToken(user: User): string {
     const payload = { type: "email_verification", sub: user.id };
@@ -113,14 +115,8 @@ export class AuthService {
     return this.refreshTokensService.deleteAllForUser(userId);
   }
   async forgetPassword(email: string) {
-    const user = await this.usersService.findOne({ email });
-    const verificationText = "If the account exists, a password reset email has been sent.";
-    if (!user) {
-      return verificationText;
-    }
-    const passwordToken = await this.passwordTokensService.create(user.id);
-    await this.emailService.sendPasswordResetEmail(user.email, passwordToken);
-    return verificationText;
+    await this.passwordResetQueue.enqueue(email);
+    return "If the account exists, a password reset email has been sent.";
   }
   async resetPassword(token: string, newPassword: string) {
     if (Buffer.byteLength(newPassword, "utf-8") > 72) {
@@ -137,7 +133,7 @@ export class AuthService {
         lock: { mode: "pessimistic_write" },
       });
       await this.usersService.update(passwordToken.userId, { password: passwordHash }, manager);
-      await this.passwordTokensService.delete(passwordToken.id, manager);
+      await this.passwordTokensService.deleteAll(passwordToken.userId, manager);
       await this.refreshTokensService.deleteAllForUser(passwordToken.userId, manager);
     });
     return "Password reset successfully";

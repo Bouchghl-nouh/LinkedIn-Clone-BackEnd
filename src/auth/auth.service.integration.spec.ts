@@ -1,14 +1,21 @@
 import { BadRequestException, UnauthorizedException } from "@nestjs/common";
+import { getQueueToken } from "@nestjs/bullmq";
 import { ConfigService } from "@nestjs/config";
 import { JwtService } from "@nestjs/jwt";
 import { Test, TestingModule } from "@nestjs/testing";
 import bcrypt from "bcrypt";
+import { Queue } from "bullmq";
 import { DataSource, EntityManager } from "typeorm";
 import { AppModule } from "../app.module.js";
 import { User } from "../users/entities/user.entity.js";
 import { UsersService } from "../users/users.service.js";
 import { AuthService } from "./auth.service.js";
 import { EmailService } from "./email/email.service.js";
+import {
+  PASSWORD_RESET_JOB,
+  PASSWORD_RESET_QUEUE,
+  PasswordResetJobData,
+} from "./queues/password-reset.queue.js";
 import { RefreshToken } from "./refresh-tokens/entities/refresh-token.entity.js";
 import { RefreshTokensService } from "./refresh-tokens/refresh-tokens.service.js";
 import { PasswordToken } from "./password-tokens/entities/password-token.entity.js";
@@ -26,6 +33,7 @@ describe("auth service (integration)", () => {
   let passwordTokensService: PasswordTokensService;
   let jwtService: JwtService;
   let configService: ConfigService;
+  let passwordResetQueue: Queue<PasswordResetJobData>;
 
   const emailService = {
     sendVerificationEmail: vi.fn(),
@@ -51,6 +59,9 @@ describe("auth service (integration)", () => {
     passwordTokensService = module.get(PasswordTokensService);
     jwtService = module.get(JwtService);
     configService = module.get(ConfigService);
+    passwordResetQueue = module.get<Queue<PasswordResetJobData>>(
+      getQueueToken(PASSWORD_RESET_QUEUE),
+    );
   });
 
   beforeEach(async () => {
@@ -227,7 +238,8 @@ describe("auth service (integration)", () => {
     );
   });
 
-  it("forgets an existing password without revealing whether an account exists", async () => {
+  it("queues a password reset job for an existing account", async () => {
+    const addJob = vi.spyOn(passwordResetQueue, "add");
     const email = uniqueEmail("forget");
     await usersService.create({
       email,
@@ -239,17 +251,29 @@ describe("auth service (integration)", () => {
     await expect(authService.forgetPassword(email)).resolves.toBe(
       "If the account exists, a password reset email has been sent.",
     );
-    expect(emailService.sendPasswordResetEmail).toHaveBeenCalledOnce();
-    expect(emailService.sendPasswordResetEmail).toHaveBeenCalledWith(
-      email,
-      expect.stringMatching(/^[a-f0-9]{128}$/),
-    );
+    expect(addJob).toHaveBeenCalledOnce();
+    expect(addJob).toHaveBeenCalledWith(PASSWORD_RESET_JOB, { email }, expect.any(Object));
+  });
 
-    vi.clearAllMocks();
-    await expect(authService.forgetPassword(uniqueEmail("missing"))).resolves.toBe(
+  it("queues a password reset job for a missing account", async () => {
+    const addJob = vi.spyOn(passwordResetQueue, "add");
+    const missingEmail = uniqueEmail("missing");
+    await expect(authService.forgetPassword(missingEmail)).resolves.toBe(
       "If the account exists, a password reset email has been sent.",
     );
-    expect(emailService.sendPasswordResetEmail).not.toHaveBeenCalled();
+    expect(addJob).toHaveBeenCalledOnce();
+    expect(addJob).toHaveBeenCalledWith(
+      PASSWORD_RESET_JOB,
+      { email: missingEmail },
+      expect.any(Object),
+    );
+  });
+
+  it("propagates password reset queue failures", async () => {
+    const queueError = new Error("Password reset queue is unavailable");
+    vi.spyOn(passwordResetQueue, "add").mockRejectedValue(queueError);
+
+    await expect(authService.forgetPassword(uniqueEmail("queue-failure"))).rejects.toBe(queueError);
   });
 
   it("rejects weak and overly long replacement passwords", async () => {

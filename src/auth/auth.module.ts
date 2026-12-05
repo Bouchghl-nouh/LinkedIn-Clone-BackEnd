@@ -14,6 +14,9 @@ import { PasswordToken } from "./password-tokens/entities/password-token.entity.
 import { TokenModule } from "../common/token/token.module.js";
 import { LocalStrategy } from "./strategies/local.strategy.js";
 import { JwtStrategy } from "./strategies/jwt.strategy.js";
+import { BullModule } from "@nestjs/bullmq";
+import { PASSWORD_RESET_QUEUE, PasswordResetQueue } from "./queues/password-reset.queue.js";
+import { PasswordResetProcessor } from "./queues/password-reset.processor.js";
 @Module({
   imports: [
     UsersModule,
@@ -29,6 +32,9 @@ import { JwtStrategy } from "./strategies/jwt.strategy.js";
     }),
     TypeOrmModule.forFeature([RefreshToken, PasswordToken]),
     TokenModule,
+    BullModule.registerQueue({
+      name: PASSWORD_RESET_QUEUE,
+    }),
   ],
   controllers: [AuthController],
   providers: [
@@ -38,6 +44,8 @@ import { JwtStrategy } from "./strategies/jwt.strategy.js";
     PasswordTokensService,
     LocalStrategy,
     JwtStrategy,
+    PasswordResetProcessor,
+    PasswordResetQueue,
   ],
 })
 export class AuthModule {}

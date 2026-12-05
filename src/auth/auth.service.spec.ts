@@ -8,6 +8,7 @@ import { ConfigService } from "@nestjs/config";
 import { RefreshTokensService } from "./refresh-tokens/refresh-tokens.service.js";
 import { PasswordTokensService } from "./password-tokens/password-tokens.service.js";
 import { DataSource } from "typeorm";
+import { PasswordResetQueue } from "./queues/password-reset.queue.js";
 describe("AuthService", () => {
   let service: AuthService;
   const mockUsersService = {
@@ -27,6 +28,7 @@ describe("AuthService", () => {
         { provide: RefreshTokensService, useValue: { create: vi.fn() } },
         { provide: PasswordTokensService, useValue: { create: vi.fn() } },
         { provide: DataSource, useValue: { createQueryRunner: vi.fn() } },
+        {provide: PasswordResetQueue, useValue: { enqueue: vi.fn() } },
         JwtService,
       ],
     }).compile();

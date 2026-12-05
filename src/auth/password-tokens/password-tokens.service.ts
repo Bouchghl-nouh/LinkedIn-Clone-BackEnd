@@ -25,7 +25,6 @@ export class PasswordTokensService {
   }
 
   async create(userId: number): Promise<string> {
-    await this.passwordTokenRepository.delete({ userId });
     const { rawToken, tokenHash, expiresAt } = this.generatePasswordToken();
     const passwordToken = this.passwordTokenRepository.create({
       tokenHash,
@@ -50,10 +49,10 @@ export class PasswordTokensService {
     }
     return passwordToken;
   }
-  async delete(id: number, manager?: EntityManager): Promise<void> {
+  async deleteAll(userId: number, manager?: EntityManager): Promise<void> {
     const repository = manager
       ? manager.getRepository(PasswordToken)
       : this.passwordTokenRepository;
-    await repository.delete({ id });
+    await repository.delete({ userId });
   }
 }
