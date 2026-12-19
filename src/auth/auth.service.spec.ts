@@ -28,7 +28,7 @@ describe("AuthService", () => {
         { provide: RefreshTokensService, useValue: { create: vi.fn() } },
         { provide: PasswordTokensService, useValue: { create: vi.fn() } },
         { provide: DataSource, useValue: { createQueryRunner: vi.fn() } },
-        {provide: PasswordResetQueue, useValue: { enqueue: vi.fn() } },
+        { provide: PasswordResetQueue, useValue: { enqueue: vi.fn() } },
         JwtService,
       ],
     }).compile();

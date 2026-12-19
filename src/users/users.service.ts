@@ -3,6 +3,7 @@ import { InjectRepository } from "@nestjs/typeorm";
 import { EntityManager, Repository } from "typeorm";
 import { RegisterUserDto, UpdateUserDto } from "./dto/user.dto.js";
 import { User } from "./entities/user.entity.js";
+import { GoogleUserPayload } from "../auth/strategies/google.strategy.js";
 @Injectable()
 export class UsersService {
   private readonly logger = new Logger(UsersService.name);
@@ -16,6 +17,17 @@ export class UsersService {
     }
     const user = this.userRepository.create(registerUserDto);
     return await this.userRepository.save(user);
+  }
+  async validateOrCreateGoogleUser(googleUser: GoogleUserPayload): Promise<User> {
+    const user = await this.userRepository.findOneBy({ email: googleUser.email });
+    if (user) {
+      return user;
+    }
+    const newUser = this.userRepository.create({
+      ...googleUser,
+      isVerified: true,
+    });
+    return await this.userRepository.save(newUser);
   }
   async update(id: number, updateUserDto: UpdateUserDto, manager?: EntityManager): Promise<User> {
     const repository = manager ? manager.getRepository(User) : this.userRepository;
