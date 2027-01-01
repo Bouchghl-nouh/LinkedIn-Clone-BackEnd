@@ -94,7 +94,7 @@ describe("auth service (integration)", () => {
     expect(message).toBe("check your email for verification link");
     expect(user).not.toBeNull();
     expect(user?.isVerified).toBe(false);
-    expect(await bcrypt.compare("Password123!", user!.password)).toBe(true);
+    expect(await bcrypt.compare("Password123!", user?.password || "")).toBe(true);
     expect(emailService.sendVerificationEmail).toHaveBeenCalledOnce();
     expect(emailService.sendVerificationEmail).toHaveBeenCalledWith(email, expect.any(String));
   });
@@ -328,7 +328,7 @@ describe("auth service (integration)", () => {
 
     const updatedUser = await usersService.findOne({ id: user.id });
     expect(updatedUser).not.toBeNull();
-    expect(await bcrypt.compare("NewPassword123!", updatedUser!.password)).toBe(true);
+    expect(await bcrypt.compare("NewPassword123!", updatedUser?.password || "")).toBe(true);
     await expect(
       dataSource.getRepository(PasswordToken).count({ where: { userId: user.id } }),
     ).resolves.toBe(0);

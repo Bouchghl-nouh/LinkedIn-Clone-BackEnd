@@ -20,8 +20,13 @@ export class UsersService {
   }
   async validateOrCreateGoogleUser(googleUser: GoogleUserPayload): Promise<User> {
     const user = await this.userRepository.findOneBy({ email: googleUser.email });
-    if (user) {
+    if (user?.isVerified) {
       return user;
+    }
+    if (user?.id && !user.isVerified) {
+      throw new ConflictException(
+        "Email not verified. Please verify your email before logging in with Google.",
+      );
     }
     const newUser = this.userRepository.create({
       ...googleUser,
