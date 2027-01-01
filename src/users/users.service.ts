@@ -24,9 +24,8 @@ export class UsersService {
       return user;
     }
     if (user?.id && !user.isVerified) {
-      throw new ConflictException(
-        "Email not verified. Please verify your email before logging in with Google.",
-      );
+      await this.userRepository.update(user.id, { isVerified: true,password: null });
+      return user;
     }
     const newUser = this.userRepository.create({
       ...googleUser,

@@ -18,8 +18,8 @@ export class User {
   @Column({ unique: true })
   email!: string;
   @Exclude()
-  @Column({ nullable: true })
-  password?: string;
+  @Column({type:"varchar", nullable: true })
+  password !: string | null;
   @Column({ default: false })
   isVerified!: boolean;
   @Column({ nullable: true })
