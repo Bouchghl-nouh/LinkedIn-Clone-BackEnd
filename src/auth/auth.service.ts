@@ -11,6 +11,7 @@ import { RefreshTokensService } from "./refresh-tokens/refresh-tokens.service.js
 import { PasswordTokensService } from "./password-tokens/password-tokens.service.js";
 import { DataSource } from "typeorm";
 import { PasswordResetQueue } from "./queues/password-reset.queue.js";
+import { GoogleUserPayload } from "./strategies/google.strategy.js";
 @Injectable()
 export class AuthService {
   constructor(
@@ -79,7 +80,7 @@ export class AuthService {
   }
   async validateUser(email: string, password: string): Promise<User | null> {
     const user = await this.usersService.findOne({ email: email });
-    if (!user) {
+    if (!user || !user.password) {
       return null;
     }
     if (Buffer.byteLength(password, "utf-8") > 72) {
@@ -137,5 +138,9 @@ export class AuthService {
       await this.refreshTokensService.deleteAllForUser(passwordToken.userId, manager);
     });
     return "Password reset successfully";
+  }
+  async validateGoogleUser(googleUser: GoogleUserPayload): Promise<User> {
+    let user = await this.usersService.validateOrCreateGoogleUser(googleUser);
+    return user;
   }
 }

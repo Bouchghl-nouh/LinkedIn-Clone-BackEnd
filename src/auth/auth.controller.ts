@@ -27,6 +27,8 @@ import { ResetPasswordDto } from "./dto/reset_password.dto.js";
 import { EmailDto } from "./dto/email.dto.js";
 import { JwtAuthGuard } from "./guards/jwt.auth.guard.js";
 import { LocalAuthGuard } from "./guards/local-auth.guard.js";
+import { GoogleAuthGuard } from "./guards/google-auth.guard.js";
+import { GoogleUserPayload } from "./strategies/google.strategy.js";
 @Throttle({ default: { limit: 5, ttl: 60000 } })
 @Controller("auth")
 export class AuthController {
@@ -130,5 +132,24 @@ export class AuthController {
   async resetPassword(@Query("token") token: string, @Body() resetPasswordDto: ResetPasswordDto) {
     await this.authService.resetPassword(token, resetPasswordDto.newPassword);
     return { message: "Password reset successfully" };
+  }
+  @Get("google")
+  @UseGuards(GoogleAuthGuard)
+  googleAuth() {}
+  @Get("google/callback")
+  @UseGuards(GoogleAuthGuard)
+  async googleAuthRedirect(
+    @Req() req: Omit<RequestWithCookies, "user"> & { user: GoogleUserPayload },
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const user = await this.authService.validateGoogleUser(req.user);
+    const { access_token, refresh_token } = await this.authService.login(user);
+    this.setRefreshTokenCookie(res, refresh_token);
+    return {
+      message: "Login with Google successful",
+      data: {
+        access_token,
+      },
+    };
   }
 }

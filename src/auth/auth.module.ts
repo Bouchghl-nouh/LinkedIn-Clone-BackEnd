@@ -14,6 +14,7 @@ import { PasswordToken } from "./password-tokens/entities/password-token.entity.
 import { TokenModule } from "../common/token/token.module.js";
 import { LocalStrategy } from "./strategies/local.strategy.js";
 import { JwtStrategy } from "./strategies/jwt.strategy.js";
+import { GoogleStrategy } from "./strategies/google.strategy.js";
 import { BullModule } from "@nestjs/bullmq";
 import { PASSWORD_RESET_QUEUE, PasswordResetQueue } from "./queues/password-reset.queue.js";
 import { PasswordResetProcessor } from "./queues/password-reset.processor.js";
@@ -44,6 +45,7 @@ import { PasswordResetProcessor } from "./queues/password-reset.processor.js";
     PasswordTokensService,
     LocalStrategy,
     JwtStrategy,
+    GoogleStrategy,
     PasswordResetProcessor,
     PasswordResetQueue,
   ],
